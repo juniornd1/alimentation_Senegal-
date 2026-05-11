@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alimentation Sénégal - MongoDB</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f4f8; color: #1a2c3e; }
+        header { background: linear-gradient(135deg, #0a2a1f, #1b4d2e); color: white; padding: 2rem; text-align: center; }
+        header h1 { font-size: 2rem; margin-bottom: 0.5rem; }
+        header p { opacity: 0.8; }
+        nav { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 1rem 2rem; background: white; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        nav button { padding: 0.5rem 1rem; border: none; border-radius: 20px; background: #e8f5e9; color: #1b4d2e; cursor: pointer; font-weight: 600; transition: 0.2s; }
+        nav button:hover, nav button.active { background: #13AA52; color: white; }
+        .container { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+        .card { background: white; border-radius: 1rem; padding: 1.5rem; box-shadow: 0 4px 16px rgba(0,0,0,0.08); margin-bottom: 1.5rem; }
+        .card h2 { color: #0a3828; margin-bottom: 1rem; font-size: 1.2rem; }
+        table { width: 100%; border-collapse: collapse; }
+        th { background: #e8f5e9; padding: 0.75rem; text-align: left; }
+        td { padding: 0.75rem; border-bottom: 1px solid #f0f0f0; }
+        tr:hover td { background: #f9fffe; }
+        .loading { text-align: center; color: #888; padding: 2rem; }
+        .chart-container { max-width: 500px; margin: 0 auto; }
+        .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.8rem; background: #e8f5e9; color: #1b4d2e; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>🍽️ Alimentation & Gastronomie Sénégal</h1>
+    <p>Mini-application MongoDB — 10 requêtes d'agrégation</p>
+</header>
+<nav id="nav"></nav>
+<div class="container" id="content">
+    <div class="card">
+        <h2>Bienvenue</h2>
+        <p>Cliquez sur une question dans le menu pour afficher les résultats.</p>
+    </div>
+</div>
+
+<script>
+const questions = [
+    { id: 1, label: "Q1 — Restaurants & plats Dakar" },
+    { id: 2, label: "Q2 — Dépenses clients" },
+    { id: 3, label: "Q3 — Top 3 plats" },
+    { id: 4, label: "Q4 — Revenus paiements" },
+    { id: 5, label: "Q5 — Clients tofu & poisson" },
+    { id: 6, label: "Q6 — Dashboard $facet" },
+    { id: 7, label: "Q7 — Restaurants proches" },
+    { id: 8, label: "Q8 — Performance livreurs" },
+    { id: 9, label: "Q9 — Commandes végétariennes" },
+    { id: 10, label: "Q10 — Recommandations" }
+]
+
+const nav = document.getElementById("nav")
+questions.forEach(q => {
+    const btn = document.createElement("button")
+    btn.textContent = q.label
+    btn.onclick = () => loadQuestion(q.id, btn)
+    nav.appendChild(btn)
+})
+
+let chartInstance = null
+
+async function loadQuestion(id, btn) {
+    document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"))
+    btn.classList.add("active")
+    const content = document.getElementById("content")
+    content.innerHTML = '<div class="card"><p class="loading">Chargement...</p></div>'
+    const res = await fetch(`/api/q${id}`)
+    const data = await res.json()
+    if (chartInstance) { chartInstance.destroy(); chartInstance = null }
+    content.innerHTML = renderQuestion(id, data)
+    if (id === 4) renderChartQ4(data)
+    if (id === 6) renderChartQ6(data[0])
+}
+
+function renderQuestion(id, data) {
+    if (id === 1) return `<div class="card"><h2>Q1 — Restaurants de Dakar avec leurs plats</h2>${data.map(r => `
+        <h3 style="margin:1rem 0 0.5rem">🍴 ${r.nom} <span class="badge">⭐ ${r.note_moyenne}</span></h3>
+        <table><tr><th>Plat</th><th>Prix (FCFA)</th></tr>
+        ${r.plats.map(p => `<tr><td>${p.nom}</td><td>${p.prix.toLocaleString()}</td></tr>`).join("")}
+        </table>`).join("")}</div>`
+
+    if (id === 2) return `<div class="card"><h2>Q2 — Dépenses par client</h2>
+        <table><tr><th>Client</th><th>Total dépensé</th><th>Nb commandes</th><th>Moyenne</th></tr>
+        ${data.map(d => `<tr><td>${d.client}</td><td>${d.total_depense.toLocaleString()} FCFA</td><td>${d.nb_commandes}</td><td>${d.moyenne_par_commande.toLocaleString()} FCFA</td></tr>`).join("")}
+        </table></div>`
+
+    if (id === 3) return `<div class="card"><h2>Q3 — Top 3 plats commandés</h2>
+        <table><tr><th>Plat</th><th>Quantité</th><th>Prix moyen</th><th>Restaurant</th></tr>
+        ${data.map(d => `<tr><td>${d.nom_plat}</td><td>${d.quantite_totale}</td><td>${d.prix_moyen.toLocaleString()} FCFA</td><td>${d.restaurant}</td></tr>`).join("")}
+        </table></div>`
+
+    if (id === 4) return `<div class="card"><h2>Q4 — Revenus par mode de paiement</h2>
+        <table><tr><th>Mode</th><th>Total</th><th>%</th></tr>
+        ${data.map(d => `<tr><td>${d.mode_paiement}</td><td>${d.total.toLocaleString()} FCFA</td><td>${d.pourcentage}%</td></tr>`).join("")}
+        </table><div class="chart-container"><canvas id="chartQ4"></canvas></div></div>`
+
+    if (id === 5) return `<div class="card"><h2>Q5 — Clients ayant commandé tofu & poisson</h2>
+        ${data.length === 0 ? "<p>Aucun client trouvé.</p>" : 
+        `<table><tr><th>Client</th><th>Ville</th></tr>
+        ${data.map(d => `<tr><td>${d.client}</td><td>${d.ville}</td></tr>`).join("")}
+        </table>`}</div>`
+
+    if (id === 6) return `<div class="card"><h2>Q6 — Dashboard $facet</h2>
+        <h3 style="margin:1rem 0 0.5rem">Répartition des statuts</h3>
+        <table><tr><th>Statut</th><th>Nombre</th></tr>
+        ${data[0].repartition_statuts.map(d => `<tr><td>${d._id}</td><td>${d.nombre}</td></tr>`).join("")}
+        </table>
+        <h3 style="margin:1rem 0 0.5rem">Revenus mensuels (livrées)</h3>
+        <table><tr><th>Mois</th><th>Total</th></tr>
+        ${data[0].revenus_par_mois.map(d => `<tr><td>${d._id.mois}/${d._id.annee}</td><td>${d.total_mensuel.toLocaleString()} FCFA</td></tr>`).join("")}
+        </table>
+        <h3 style="margin:1rem 0 0.5rem">Top 3 clients fidèles</h3>
+        <table><tr><th>Client</th><th>Points fidélité</th></tr>
+        ${data[0].top3_clients.map(d => `<tr><td>${d.nom_client}</td><td>${d.points_fidelite}</td></tr>`).join("")}
+        </table>
+        <div class="chart-container"><canvas id="chartQ6"></canvas></div></div>`
+
+    if (id === 7) return `<div class="card"><h2>Q7 — Restaurants les plus proches d'Ousmane Sarr</h2>
+        <table><tr><th>Restaurant</th><th>Ville</th><th>Distance</th></tr>
+        ${data.map(d => `<tr><td>${d.nom}</td><td>${d.ville}</td><td>${d.distance_metres.toLocaleString()} m</td></tr>`).join("")}
+        </table></div>`
+
+    if (id === 8) return `<div class="card"><h2>Q8 — Performance des livreurs</h2>
+        <table><tr><th>Livreur</th><th>Livraisons</th><th>Temps moyen</th><th>Note</th></tr>
+        ${data.map(d => `<tr><td>${d.nom}</td><td>${d.nb_livraisons}</td><td>${d.temps_moyen} min</td><td>⭐ ${d.note_moyenne}</td></tr>`).join("")}
+        </table></div>`
+
+    if (id === 9) return `<div class="card"><h2>Q9 — Commandes végétariennes/vegan</h2>
+        <p style="font-size:2rem;text-align:center;padding:1rem">🥗 ${data[0]?.nb_commandes_veg ?? 0} commande(s) contenant un plat végétarien ou vegan</p></div>`
+
+    if (id === 10) return `<div class="card"><h2>Q10 — Recommandations pour Ousmane Sarr</h2>
+        <table><tr><th>Plat recommandé</th><th>Catégorie</th><th>Prix</th></tr>
+        ${data[0]?.plats_recommandes.map(p => `<tr><td>${p.nom}</td><td>${p.categorie}</td><td>${p.prix.toLocaleString()} FCFA</td></tr>`).join("") ?? "<tr><td colspan='3'>Aucune recommandation</td></tr>"}
+        </table></div>`
+}
+
+function renderChartQ4(data) {
+    const ctx = document.getElementById("chartQ4").getContext("2d")
+    chartInstance = new Chart(ctx, {
+        type: "pie",
+        data: {
+            labels: data.map(d => d.mode_paiement),
+            datasets: [{ data: data.map(d => d.total), backgroundColor: ["#13AA52", "#1b4d2e", "#E34C26"] }]
+        }
+    })
+}
+
+function renderChartQ6(data) {
+    const ctx = document.getElementById("chartQ6").getContext("2d")
+    chartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+            labels: data.revenus_par_mois.map(d => `${d._id.mois}/${d._id.annee}`),
+            datasets: [{ label: "Revenus (FCFA)", data: data.revenus_par_mois.map(d => d.total_mensuel), backgroundColor: "#13AA52" }]
+        }
+    })
+}
+</script>
+</body>
+</html>
